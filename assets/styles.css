@@ -1,0 +1,294 @@
+/* ==========================================================
+   TIMEGRID_BETH · Estilo Lavender
+   ========================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+/* ---------- Variables (se definen una vez, se usan en todo el archivo) ---------- */
+:root {
+    --lavanda: #EDE4F7;
+    --morado: #9673BD;
+    --morado-oscuro: #65458A;
+    --blanco: #FFFFFF;
+    --gris: #F5F5F7;
+    --texto: #2E2347;
+    --texto-suave: #7A6E8C;
+
+    --verde-fondo: #DFF2E1;
+    --verde-texto: #2E7D46;
+    --rojo-fondo: #F9D9D9;
+    --rojo-texto: #B03A3A;
+    --amarillo-fondo: #FFF3CD;
+    --amarillo-texto: #8A6D1B;
+    --gris-fondo: #E6E6EA;
+    --gris-texto: #6B6B76;
+
+    --sombra: 0 4px 14px rgba(101, 69, 138, 0.10);
+    --radio: 16px;
+}
+
+/* ---------- Base ---------- */
+html, body, [class*="css"] {
+    font-family: 'Inter', sans-serif;
+}
+
+.stApp {
+    background: var(--gris);
+}
+
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+#MainMenu, footer {
+    visibility: hidden;
+}
+
+.block-container {
+    padding-top: 1.8rem;
+    padding-bottom: 3rem;
+    max-width: 1200px;
+}
+
+/* ---------- Menú lateral ---------- */
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #EDE4F7 0%, #F8F4FC 100%);
+    border-right: 1px solid rgba(150, 115, 189, 0.20);
+}
+
+.sidebar-brand {
+    text-align: center;
+    padding: 0.5rem 0 1rem 0;
+}
+
+.sidebar-brand .logo {
+    font-size: 2.2rem;
+}
+
+.sidebar-brand .nombre {
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--morado-oscuro);
+    letter-spacing: 0.5px;
+}
+
+.sidebar-brand .version {
+    font-size: 0.75rem;
+    color: var(--texto-suave);
+}
+
+/* Opciones del menú: se ven como "píldoras" */
+/* Oculta el circulito del radio (dejamos solo la píldora) */
+section[data-testid="stSidebar"] div[role="radiogroup"] label > div > div:first-child {
+    display: none;
+}
+section[data-testid="stSidebar"] div[role="radiogroup"] label {
+    background: transparent;
+    padding: 0.65rem 0.9rem;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    width: 100%;
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+    background: rgba(150, 115, 189, 0.15);
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {
+    background: var(--morado);
+    box-shadow: var(--sombra);
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p {
+    color: #FFFFFF;
+    font-weight: 600;
+}
+
+/* Oculta el circulito del radio (dejamos solo la píldora) */
+section[data-testid="stSidebar"] div[role="radiogroup"] label > div:first-child {
+    display: none;
+}
+
+section[data-testid="stSidebar"] div[role="radiogroup"] label p {
+    font-size: 0.95rem;
+    color: var(--morado-oscuro);
+}
+
+.sidebar-estado {
+    background: var(--blanco);
+    border-radius: 12px;
+    padding: 0.8rem 1rem;
+    font-size: 0.82rem;
+    color: var(--texto-suave);
+    box-shadow: var(--sombra);
+    margin-top: 1rem;
+}
+
+.sidebar-estado b {
+    color: var(--morado-oscuro);
+}
+
+/* ---------- Encabezado principal ---------- */
+.hero {
+    background: linear-gradient(135deg, #9673BD 0%, #65458A 100%);
+    color: #FFFFFF;
+    border-radius: 20px;
+    padding: 1.6rem 2rem;
+    box-shadow: var(--sombra);
+    margin-bottom: 1.5rem;
+}
+
+.hero .titulo {
+    font-size: 1.9rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    line-height: 1.2;
+}
+
+.hero .subtitulo {
+    font-size: 0.98rem;
+    opacity: 0.92;
+    margin-top: 0.3rem;
+}
+
+/* ---------- Títulos de sección ---------- */
+.seccion-titulo {
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--morado-oscuro);
+    margin: 0.3rem 0 0.1rem 0;
+}
+
+.seccion-desc {
+    color: var(--texto-suave);
+    font-size: 0.95rem;
+    margin-bottom: 1rem;
+}
+
+/* ---------- Tarjetas estadísticas ---------- */
+/* auto-fit + minmax = se adaptan solas al ancho de pantalla */
+.cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1rem;
+    margin: 0.8rem 0 1.5rem 0;
+}
+
+.stat-card {
+    background: var(--blanco);
+    border-radius: var(--radio);
+    padding: 1.1rem 1.25rem;
+    box-shadow: var(--sombra);
+    border-left: 5px solid var(--morado);
+}
+
+.stat-card .icono {
+    font-size: 1.4rem;
+}
+
+.stat-card .etiqueta {
+    font-size: 0.82rem;
+    color: var(--texto-suave);
+    font-weight: 500;
+    margin-top: 0.3rem;
+}
+
+.stat-card .valor {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--morado-oscuro);
+    line-height: 1.2;
+    word-break: break-word;
+}
+
+.stat-card.ok      { border-left-color: #5DB075; }
+.stat-card.error   { border-left-color: #D96666; }
+.stat-card.aviso   { border-left-color: #E3B341; }
+.stat-card.neutro  { border-left-color: #A7A7B3; }
+
+/* ---------- Insignias (leyenda de colores) ---------- */
+.leyenda {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 0.5rem 0 1.5rem 0;
+}
+
+.badge {
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.badge-ok     { background: var(--verde-fondo);    color: var(--verde-texto); }
+.badge-error  { background: var(--rojo-fondo);     color: var(--rojo-texto); }
+.badge-aviso  { background: var(--amarillo-fondo); color: var(--amarillo-texto); }
+.badge-falta  { background: var(--gris-fondo);     color: var(--gris-texto); }
+
+/* ---------- Estado vacío (página aún sin datos) ---------- */
+.empty-state {
+    background: var(--blanco);
+    border: 2px dashed rgba(150, 115, 189, 0.45);
+    border-radius: var(--radio);
+    padding: 2.2rem 1.5rem;
+    text-align: center;
+    color: var(--texto-suave);
+}
+
+.empty-state .icono {
+    font-size: 2.4rem;
+}
+
+.empty-state .titulo {
+    font-weight: 600;
+    font-size: 1.05rem;
+    color: var(--morado-oscuro);
+    margin: 0.4rem 0 0.2rem 0;
+}
+
+/* ---------- Botones ---------- */
+.stButton > button,
+.stDownloadButton > button {
+    background: var(--morado);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 12px;
+    padding: 0.6rem 1.4rem;
+    font-weight: 600;
+    box-shadow: var(--sombra);
+    transition: all 0.15s ease;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    background: var(--morado-oscuro);
+    color: #FFFFFF;
+    transform: translateY(-1px);
+}
+
+/* ---------- Cargador de archivos ---------- */
+div[data-testid="stFileUploaderDropzone"] {
+    background: var(--blanco);
+    border: 2px dashed var(--morado);
+    border-radius: var(--radio);
+}
+
+/* ---------- Mensajes (success / error / info) ---------- */
+div[data-testid="stAlert"] {
+    border-radius: 12px;
+}
+
+/* ---------- Adaptación a pantallas pequeñas ---------- */
+@media (max-width: 768px) {
+    .hero {
+        padding: 1.2rem 1.2rem;
+    }
+    .hero .titulo {
+        font-size: 1.4rem;
+    }
+    .stat-card .valor {
+        font-size: 1.5rem;
+    }
+}

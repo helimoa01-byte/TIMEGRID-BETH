@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.vscode/
+
+# Datos personales: no subir
+documentos/*
+!documentos/.gitkeep
+resultados/*
+!resultados/.gitkeep
+*.xlsx
+*.pdf
+
+.streamlit/secrets.toml
