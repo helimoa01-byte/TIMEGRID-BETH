@@ -1,5 +1,5 @@
 """
-Exportación a Excel (Etapa 10).
+Exportación a Excel.
 
 Responsabilidad: tomar los resultados ya calculados y escribirlos en un libro .xlsx con seis hojas.
 No calcula nada nuevo y no usa Streamlit: recibe datos y devuelve los bytes del archivo.
@@ -11,6 +11,12 @@ Hojas:
     4. MARCACIONES FALLIDAS    registros con resultado «Fallido» o «No puso Ded»
     5. HORAS ADICIONALES       tiempo posterior a las 16:30 por jornada y acumulado
     6. OBSERVACIONES           jornadas incompletas y demás novedades
+    7. HORAS EXTRA (LEGAL)     cálculo legal por jornada: importes del día redondeados a 2 decimales
+    8. LIQUIDACIÓN MENSUAL     por trabajador y mes: suma de los importes diarios redondeados
+
+Todas las tablas empiezan con Trabajador e Identificación, y las columnas se
+buscan por su NOMBRE (no por su letra), así agregar una columna no descoloca fórmulas ni anchos.
+Las hojas 7 y 8 solo se agregan si se entrega el cálculo legal.
 
 Cada hoja empieza con una franja de presentación (logotipo + nombre del programa + datos del archivo)
 y la tabla comienza más abajo, en FILA_ENCABEZADO.
@@ -18,6 +24,7 @@ Una celda vacía significa "no hay dato": nunca se escribe una hora que no esté
 """
 
 from datetime import datetime
+from decimal import Decimal
 from io import BytesIO
 
 import pandas as pd
@@ -26,7 +33,9 @@ from openpyxl.drawing.image import Image as ImagenExcel
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from modules.config import COLOR_SEVERIDAD, COLORES, LOGO_EXCEL, NOMBRE_APP, SUBTITULO, TIPOS_REGISTRO
+from modules.config import (
+    COL_CODIGO, COL_NOMBRE, COLOR_SEVERIDAD, COLORES, LOGO_EXCEL, NOMBRE_APP, SUBTITULO, TIPOS_REGISTRO,
+)
 from modules.data_cleaner import ESTADO_FALLIDO, ESTADO_SIN_DEDO
 from modules.grid_builder import COLUMNA_ID, EVENTOS
 
@@ -42,6 +51,9 @@ SEVERIDAD_SITUACION = {
 FORMATO_FECHA = "dd/mm/yyyy"
 FORMATO_HORA = "hh:mm"
 FORMATO_DURACION = "[h]:mm"          # los corchetes permiten pasar de 24 horas en un acumulado
+FORMATO_HORAS = "0.00"               # horas en decimal: 2.25 = 2 h 15 min
+FORMATO_USD = "#,##0.00"             # valores YA redondeados a centavos
+FORMATO_USD_EXACTO = "#,##0.0000"    # valores sin redondear (se muestran 4 decimales; se guarda todo)
 
 ANCHO_MINIMO, ANCHO_MAXIMO = 10, 60
 
@@ -149,7 +161,7 @@ def _escribir_hoja(wb: Workbook, titulo: str, tabla: pd.DataFrame, formatos: dic
 
     # Anchos: según el contenido más largo de cada columna (con tope)
     for j, nombre in enumerate(columnas, start=1):
-        largo = max([len(str(nombre))] + [len(str(_valor(v))) for v in tabla[nombre] if _valor(v) is not None])
+        largo = max([len(str(nombre))] + [_largo(_valor(v)) for v in tabla[nombre] if _valor(v) is not None])
         ws.column_dimensions[get_column_letter(j)].width = max(ANCHO_MINIMO, min(ANCHO_MAXIMO, largo + 3))
 
     ws.freeze_panes = f"A{FILA_ENCABEZADO + 1}"
@@ -158,6 +170,28 @@ def _escribir_hoja(wb: Workbook, titulo: str, tabla: pd.DataFrame, formatos: dic
     if tabla.empty and vacia:
         ws.cell(row=FILA_ENCABEZADO + 1, column=1, value=vacia).font = Font(italic=True, color="65458A")
     return ws, ultima
+
+
+def _largo(v) -> int:
+    """Caracteres que ocupa un valor en pantalla (un Decimal exacto tiene 28 dígitos, pero se ve con 4)."""
+    if isinstance(v, (Decimal, float)):
+        return len(f"{v:,.4f}")
+    return len(str(v))
+
+
+def _letra(tabla: pd.DataFrame, nombre: str) -> str:
+    """Letra de Excel de una columna, buscada por su nombre:  'Observaciones' -> 'L'."""
+    return get_column_letter(list(tabla.columns).index(nombre) + 1)
+
+
+def _trabajador(df: pd.DataFrame) -> dict:
+    """Las dos primeras columnas de cada tabla: quién es el trabajador."""
+    return {"Trabajador": df[COL_NOMBRE].to_numpy(), "Identificación": df[COL_CODIGO].to_numpy()}
+
+
+def _horas(minutos):
+    """Minutos -> horas decimales para Excel (vacío si no hay cálculo)."""
+    return None if minutos is None or pd.isna(minutos) else int(minutos) / 60
 
 
 def _nota(ws, fila: int, texto: str, negrita: bool = False) -> None:
@@ -175,20 +209,30 @@ def _texto_reglas(reglas: dict) -> str:
 # Preparación de cada tabla (qué columnas y qué filas lleva cada hoja)
 # ----------------------------------------------------------
 def _tabla_grid(grid: pd.DataFrame) -> pd.DataFrame:
-    t = pd.DataFrame({"Fecha": grid["fecha"], "Día": grid["dia"].str.capitalize()})
+    t = pd.DataFrame({**_trabajador(grid), "Fecha": grid["fecha"].to_numpy(),
+                      "Día": grid["dia"].str.capitalize().to_numpy()})
+    if "tipo_dia" in grid:
+        t["Tipo de día"] = grid["tipo_dia"].to_numpy()
     for evento in EVENTOS:
-        t[evento] = grid[evento]
-    t["Estado de la jornada"] = grid["estado_dia"]
-    t["Observaciones"] = grid["observaciones"]
+        t[evento] = grid[evento].to_numpy()
+    if "minutos_trabajados" in grid:                         # resultado del cálculo legal
+        t["Horas trabajadas"] = grid["minutos_trabajados"].map(_horas).to_numpy()
+        t["Horas extra (legal)"] = grid["minutos_extra"].map(_horas).to_numpy()
+    t["Estado de la jornada"] = grid["estado_dia"].to_numpy()
+    t["Observaciones"] = grid["observaciones"].to_numpy()
+    if "minutos_trabajados" in grid:
+        t["Remuneración (USD)"] = grid["remuneracion"].to_numpy()
+        t["Valor del día (USD)"] = grid["valor_dia"].to_numpy()
+        t["Cálculo legal"] = grid["estado_legal"].to_numpy()
     for evento in EVENTOS:                                   # trazabilidad: de qué registro viene cada hora
-        t[f"ID {evento}"] = grid[COLUMNA_ID[evento]]
+        t[f"ID {evento}"] = grid[COLUMNA_ID[evento]].to_numpy()
     return t
 
 
 def _tabla_originales(registros: pd.DataFrame) -> pd.DataFrame:
     r = registros.sort_values("id_registro")
     return pd.DataFrame({
-        "ID": r["id_registro"], "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
+        "ID": r["id_registro"], **_trabajador(r), "Archivo": r.get("archivo", ""), "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
         "Tipo de registro": r["tipo_original"], "Resultado": r["resultado"], "Estado": r["estado"],
         "Situación": r["situacion"], "Copia exacta del ID": r["id_original"],
         "Página": r["pagina"], "Línea": r["linea"], "Texto original": r["texto_original"],
@@ -198,7 +242,7 @@ def _tabla_originales(registros: pd.DataFrame) -> pd.DataFrame:
 def _tabla_duplicados(registros: pd.DataFrame) -> pd.DataFrame:
     r = registros[registros["duplicado"]].sort_values("id_registro")
     return pd.DataFrame({
-        "ID": r["id_registro"], "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
+        "ID": r["id_registro"], **_trabajador(r), "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
         "Tipo de registro": r["tipo_original"], "Resultado": r["resultado"],
         "Copia exacta del ID": r["id_original"], "Página": r["pagina"], "Línea": r["linea"],
     })
@@ -207,7 +251,7 @@ def _tabla_duplicados(registros: pd.DataFrame) -> pd.DataFrame:
 def _tabla_fallidas(registros: pd.DataFrame) -> pd.DataFrame:
     r = registros[registros["estado"].isin([ESTADO_FALLIDO, ESTADO_SIN_DEDO])].sort_values("id_registro")
     return pd.DataFrame({
-        "ID": r["id_registro"], "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
+        "ID": r["id_registro"], **_trabajador(r), "Fecha": r["fecha"], "Hora": r["hora"], "Equipo": r["equipo"],
         "Tipo de registro": r["tipo_original"], "Resultado": r["resultado"],
         "Situación": r["situacion"], "Página": r["pagina"], "Línea": r["linea"],
     })
@@ -217,6 +261,7 @@ def _tabla_horas(horas) -> pd.DataFrame:
     d = horas.dias
     por_dia = 1440.0                                         # minutos que tiene un día: Excel guarda las duraciones en días
     return pd.DataFrame({
+        **_trabajador(d),
         "Fecha": d["fecha"], "Día": d["dia"].str.capitalize(), "Salida de la jornada": d["salida_jornada"],
         "Estado del cálculo": d["estado_calculo"],
         "Tiempo posterior (definitivo)": d["minutos_definitivos"].map(lambda m: None if pd.isna(m) else m / por_dia),
@@ -229,15 +274,58 @@ def _tabla_horas(horas) -> pd.DataFrame:
 def _tabla_observaciones(val) -> pd.DataFrame:
     n = val.novedades
     return pd.DataFrame({
+        **_trabajador(n),
         "Fecha": n["fecha"], "Día": n["dia"].str.capitalize(), "Tipo de novedad": n["tipo"],
         "Severidad": n["severidad"].str.capitalize(), "Detalle": n["detalle"],
         "IDs de los registros": n["ids_registro"],
     })
 
 
-def resumen_hojas(registros, val, grid, horas) -> list:
+def _tabla_horas_extra(dias: pd.DataFrame) -> pd.DataFrame:
+    """Cálculo legal por jornada (horas en decimal con sus minutos; importes redondeados por día)."""
+    return pd.DataFrame({
+        **_trabajador(dias), "Fecha": dias["fecha"].to_numpy(), "Día": dias["dia"].str.capitalize().to_numpy(),
+        "Tipo de día": dias["tipo_dia"].to_numpy(), "Régimen": dias["regimen"].to_numpy(),
+        "Estado": dias["estado"].to_numpy(),
+        "Horas trabajadas": dias["minutos_trabajados"].map(_horas).to_numpy(),
+        "Supl. 50 % (h)": dias["min_supl_50"].map(_horas).to_numpy(),
+        "Supl. 100 % (h)": dias["min_supl_100"].map(_horas).to_numpy(),
+        "Extraord. 100 % (h)": dias["min_extra_100"].map(_horas).to_numpy(),
+        "Remuneración (USD)": dias["remuneracion"].to_numpy(),
+        "Valor hora": dias["valor_hora"].to_numpy(),
+        "Supl. 50 % (USD)": dias["valor_supl_50"].to_numpy(),
+        "Supl. 100 % (USD)": dias["valor_supl_100"].to_numpy(),
+        "Extraord. 100 % (USD)": dias["valor_extra_100"].to_numpy(),
+        "Valor del día (USD)": dias["valor_total"].to_numpy(),
+        "Exacto del día (referencia)": dias["valor_total_exacto"].to_numpy(),
+        "Motivo": dias["motivo"].to_numpy(), "Alertas": dias["alertas"].to_numpy(),
+        "Base legal": dias["base_legal"].to_numpy(),
+    })
+
+
+def _tabla_liquidacion(liq: pd.DataFrame) -> pd.DataFrame:
+    """Liquidación mensual = suma de los importes diarios ya redondeados."""
+    return pd.DataFrame({
+        **_trabajador(liq), "Año": liq["anio"].to_numpy(), "Mes": liq["mes"].to_numpy(),
+        "Remuneración (USD)": liq["remuneracion"].to_numpy(),
+        "Jornadas calculadas": liq["jornadas_calculadas"].to_numpy(),
+        "Jornadas en revisión": liq["jornadas_revision"].to_numpy(),
+        "Supl. 50 % (h)": liq["min_supl_50"].map(_horas).to_numpy(),
+        "Supl. 50 % (USD)": liq["valor_supl_50"].to_numpy(),
+        "Supl. 100 % (h)": liq["min_supl_100"].map(_horas).to_numpy(),
+        "Supl. 100 % (USD)": liq["valor_supl_100"].to_numpy(),
+        "Extraord. 100 % (h)": liq["min_extra_100"].map(_horas).to_numpy(),
+        "Extraord. 100 % (USD)": liq["valor_extra_100"].to_numpy(),
+        "TOTAL (USD)": liq["total"].to_numpy(),
+        "Suma exacta (referencia)": liq["total_exacto"].to_numpy(),
+        "Estado": liq["estado_liquidacion"].to_numpy(),
+        "Observación": liq["observacion"].to_numpy(),
+    })
+
+
+def resumen_hojas(registros, val, grid, horas, legal=None, liquidacion=None) -> list:
     """Lista (nombre de hoja, número de filas de datos) para mostrar antes de descargar."""
-    return [
+    hojas = [
         ("GRID GENERAL", len(grid)),
         ("MARCACIONES ORIGINALES", len(registros)),
         ("DUPLICADOS", len(_tabla_duplicados(registros))),
@@ -245,15 +333,26 @@ def resumen_hojas(registros, val, grid, horas) -> list:
         ("HORAS ADICIONALES", len(horas.dias)),
         ("OBSERVACIONES", len(val.novedades)),
     ]
+    if legal is not None and liquidacion is not None:
+        hojas += [(HOJA_LEGAL, len(legal)), (HOJA_LIQUIDACION, len(liquidacion))]
+    return hojas
+
+
+HOJA_LEGAL = "HORAS EXTRA (LEGAL)"
+HOJA_LIQUIDACION = "LIQUIDACIÓN MENSUAL"
 
 
 # ----------------------------------------------------------
 # Libro completo
 # ----------------------------------------------------------
-def generar_excel(registros, val, grid, horas, reglas: dict, nombre_pdf: str = "", generado=None) -> bytes:
+def generar_excel(registros, val, grid, horas, reglas: dict, nombre_pdf: str = "", generado=None,
+                  legal: pd.DataFrame | None = None, liquidacion: pd.DataFrame | None = None) -> bytes:
     """
     Devuelve el contenido del archivo .xlsx listo para descargar.
     `registros`, `val`, `grid` y `horas` deben venir del mismo análisis (mismas reglas).
+    `legal` (horas_extra.calcular_horas_extra(...).dias) y `liquidacion` (liquidacion.liquidar(...))
+    son opcionales: si se entregan, se agregan las hojas 7 y 8. Para que el GRID GENERAL muestre
+    horas y valores, `grid` debe venir de horas_extra.anexar_a_grid.
     """
     generado = generado or datetime.now()
     origen = f"Archivo de origen: {nombre_pdf or '(sin nombre)'} · Generado por {NOMBRE_APP} el {generado:%d/%m/%Y %H:%M}."
@@ -264,9 +363,11 @@ def generar_excel(registros, val, grid, horas, reglas: dict, nombre_pdf: str = "
 
     # 1) GRID GENERAL
     tg = _tabla_grid(grid)
-    formatos = {"Fecha": FORMATO_FECHA, **{e: FORMATO_HORA for e in EVENTOS}, "Observaciones": "texto"}
+    formatos = {"Fecha": FORMATO_FECHA, **{e: FORMATO_HORA for e in EVENTOS}, "Observaciones": "texto",
+                "Horas trabajadas": FORMATO_HORAS, "Horas extra (legal)": FORMATO_HORAS,
+                "Remuneración (USD)": FORMATO_USD, "Valor del día (USD)": FORMATO_USD}
     ws, ultima = _escribir_hoja(wb, "GRID GENERAL", tg, formatos, grid["semaforo"].tolist(), origen=origen)
-    ws.column_dimensions["H"].width = ANCHO_MAXIMO                      # Observaciones
+    ws.column_dimensions[_letra(tg, "Observaciones")].width = ANCHO_MAXIMO
     _nota(ws, ultima + 2, "Celda vacía = no hay una marcación válida para ese evento; no se inventan horarios.")
     _nota(ws, ultima + 3, _texto_reglas(reglas))
     _nota(ws, ultima + 4, origen)
@@ -301,11 +402,14 @@ def generar_excel(registros, val, grid, horas, reglas: dict, nombre_pdf: str = "
     if len(th):
         fila_total = ultima + 2
         _nota(ws, fila_total, "TOTAL (solo jornadas con cálculo definitivo)", negrita=True)
-        # Columna E = tiempo definitivo, F = referencial. SUM ignora las celdas vacías.
-        ws.cell(row=fila_total, column=5, value=f"=SUM(E{FILA_ENCABEZADO + 1}:E{ultima})").number_format = FORMATO_DURACION
-        ws.cell(row=fila_total, column=6, value=f"=SUM(F{FILA_ENCABEZADO + 1}:F{ultima})").number_format = FORMATO_DURACION
-        for col in (5, 6):
-            ws.cell(row=fila_total, column=col).font = Font(bold=True)
+        # Las columnas se buscan por nombre: si se agregan columnas, la fórmula sigue sumando la correcta.
+        # SUM ignora las celdas vacías.
+        for nombre in ("Tiempo posterior (definitivo)", "Referencial (no se suma)"):
+            letra = _letra(th, nombre)
+            celda = ws[f"{letra}{fila_total}"]
+            celda.value = f"=SUM({letra}{FILA_ENCABEZADO + 1}:{letra}{ultima})"
+            celda.number_format = FORMATO_DURACION
+            celda.font = Font(bold=True)
         ultima_nota = fila_total + 1
     else:
         ultima_nota = ultima + 1
@@ -320,8 +424,62 @@ def generar_excel(registros, val, grid, horas, reglas: dict, nombre_pdf: str = "
     tob = _tabla_observaciones(val)
     ws, _ = _escribir_hoja(wb, "OBSERVACIONES", tob, {"Fecha": FORMATO_FECHA, "Detalle": "texto"},
                            val.novedades["severidad"].tolist(), "No se detectaron novedades.", origen)
-    ws.column_dimensions["E"].width = ANCHO_MAXIMO                       # Detalle
+    ws.column_dimensions[_letra(tob, "Detalle")].width = ANCHO_MAXIMO
+
+    if legal is not None and liquidacion is not None:
+        _hojas_legales(wb, legal, liquidacion, origen)
 
     salida = BytesIO()
     wb.save(salida)
     return salida.getvalue()
+
+
+def _hojas_legales(wb: Workbook, legal: pd.DataFrame, liquidacion: pd.DataFrame, origen: str) -> None:
+    """Hojas 7 y 8: cálculo legal por jornada y liquidación mensual."""
+    # 7) HORAS EXTRA (LEGAL)
+    tl = _tabla_horas_extra(legal)
+    horas = {c: FORMATO_HORAS for c in tl.columns if c.endswith("(h)") or c == "Horas trabajadas"}
+    exactos = {"Valor hora": FORMATO_USD_EXACTO, "Exacto del día (referencia)": FORMATO_USD_EXACTO,
+               **{c: FORMATO_USD for c in ("Supl. 50 % (USD)", "Supl. 100 % (USD)", "Extraord. 100 % (USD)",
+                                           "Valor del día (USD)")}}
+    formatos = {"Fecha": FORMATO_FECHA, "Remuneración (USD)": FORMATO_USD, "Motivo": "texto", "Alertas": "texto",
+                **horas, **exactos}
+    ws, ultima = _escribir_hoja(wb, HOJA_LEGAL, tl, formatos, legal["semaforo"].tolist(),
+                                "No hay jornadas con marcaciones.", origen)
+    _nota(ws, ultima + 2, "Régimen: Código del Trabajo. Suplementarias = tiempo efectivo sobre 8 h en días laborables "
+                          "(art. 47 y 55: 50 % hasta las 24:00; 100 % de 00:00 a 06:00). Extraordinarias = horas en días "
+                          "de descanso incluidos (art. 55 num. 4: 100 %). Valor hora = remuneración ÷ 240.")
+    _nota(ws, ultima + 3, "Redondeo diario: el importe de cada concepto del día se redondea a 2 decimales (tercer decimal "
+                          "≥ 5 sube; < 5 se mantiene). Las horas conservan sus minutos. «Exacto del día» es solo una "
+                          "referencia para auditar. Las jornadas «Requiere revisión» no se calculan.")
+    _nota(ws, ultima + 4, "El PDF no indica si las horas fueron autorizadas (art. 55) ni el régimen laboral real: "
+                          "verificar fuera del sistema.")
+    _nota(ws, ultima + 5, origen)
+
+    # 8) LIQUIDACIÓN MENSUAL (con totales como fórmulas)
+    tq = _tabla_liquidacion(liquidacion)
+    columnas_usd = ["Supl. 50 % (USD)", "Supl. 100 % (USD)", "Extraord. 100 % (USD)", "TOTAL (USD)"]
+    formatos = {**{c: FORMATO_HORAS for c in tq.columns if c.endswith("(h)")},
+                **{c: FORMATO_USD for c in columnas_usd},
+                "Suma exacta (referencia)": FORMATO_USD_EXACTO, "Observación": "texto"}
+    color = {"Completa": "verde", "Parcial": "amarillo", "Incompleta": "gris"}
+    ws, ultima = _escribir_hoja(wb, HOJA_LIQUIDACION, tq, formatos,
+                                [color.get(e) for e in liquidacion["estado_liquidacion"]],
+                                "No hay jornadas calculadas.", origen)
+    fila_nota = ultima + 2
+    if len(tq):
+        fila_total = ultima + 2
+        _nota(ws, fila_total, "TOTAL DEL PERÍODO", negrita=True)
+        for nombre in [c for c in tq.columns if c.endswith("(h)")] + columnas_usd:
+            letra = _letra(tq, nombre)
+            celda = ws[f"{letra}{fila_total}"]
+            celda.value = f"=SUM({letra}{FILA_ENCABEZADO + 1}:{letra}{ultima})"
+            celda.number_format = formatos[nombre]
+            celda.font = Font(bold=True)
+        fila_nota = fila_total + 2
+    _nota(ws, fila_nota, "Redondeo diario: cada importe diario se redondeó a 2 decimales (tercer decimal ≥ 5 sube; < 5 se "
+                         "mantiene). Cada concepto del mes es la SUMA de esos importes (no se vuelve a redondear) y el "
+                         "TOTAL es la suma de los conceptos. Horas, minutos y valor hora no se redondean.")
+    _nota(ws, fila_nota + 1, "Parcial: el mes tiene jornadas en revisión que no están incluidas. Incompleta: hay jornadas "
+                             "calculadas sin remuneración registrada.")
+    _nota(ws, fila_nota + 2, origen)

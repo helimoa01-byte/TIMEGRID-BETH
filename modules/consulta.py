@@ -1,5 +1,5 @@
 """
-Consulta (Etapa 9).
+Consulta de jornadas y marcaciones.
 
 Responsabilidad: aplicar los filtros del usuario a las tablas ya calculadas.
 No modifica nada y no usa Streamlit: recibe datos y filtros, devuelve tablas filtradas.
@@ -7,6 +7,7 @@ No modifica nada y no usa Streamlit: recibe datos y filtros, devuelve tablas fil
 
 import pandas as pd
 
+from modules.config import COL_CODIGO, COL_NOMBRE
 from modules.data_cleaner import ESTADO_DESCONOCIDO, ESTADO_FALLIDO, ESTADO_NO_CLASIFICABLE, ESTADO_SIN_DEDO
 from modules.grid_builder import EVENTOS
 from modules.overtime import ResultadoHoras, formatear_minutos
@@ -49,14 +50,17 @@ def tabla_jornadas(grid: pd.DataFrame, horas: ResultadoHoras, desde=None, hasta=
     Una fila por fecha: las 4 marcaciones, el estado, el tiempo posterior y las observaciones.
     Incluye la columna `semaforo` para colorear (la interfaz la separa antes de mostrar).
     """
-    t = grid[["fecha", "dia"] + EVENTOS + ["estado_dia", "observaciones", "semaforo"]].copy()
+    t = grid[[COL_CODIGO, COL_NOMBRE, "fecha", "dia"] + EVENTOS
+             + ["estado_dia", "observaciones", "semaforo"]].copy()
     for e in EVENTOS:
         t[e] = t[e].map(_hhmm)
 
-    # Une el cálculo de la Etapa 8. Los días sin registros no tienen cálculo y quedan en "—".
-    h = horas.dias.set_index("fecha")
-    t["tiempo_posterior"] = t["fecha"].map(lambda f: formatear_minutos(h["minutos_definitivos"].get(f)))
-    t["tiempo_referencial"] = t["fecha"].map(lambda f: formatear_minutos(h["minutos_referenciales"].get(f)))
+    # Une el cálculo del tiempo adicional. Los días sin registros no tienen cálculo y quedan en "—".
+    # La búsqueda se hace por (código, fecha): con varios trabajadores, una fecha sola no basta.
+    h = horas.dias.set_index([COL_CODIGO, "fecha"])
+    claves = list(zip(t[COL_CODIGO], t["fecha"]))
+    t["tiempo_posterior"] = [formatear_minutos(h["minutos_definitivos"].get(k)) for k in claves]
+    t["tiempo_referencial"] = [formatear_minutos(h["minutos_referenciales"].get(k)) for k in claves]
 
     mascara = pd.Series(True, index=t.index)
     if desde is not None:
@@ -67,6 +71,6 @@ def tabla_jornadas(grid: pd.DataFrame, horas: ResultadoHoras, desde=None, hasta=
         mascara &= t["estado_dia"].isin(estados)
     if solo_con_observaciones:
         mascara &= t["observaciones"] != ""
-    columnas = ["fecha", "dia"] + EVENTOS + ["estado_dia", "tiempo_posterior", "tiempo_referencial",
+    columnas = [COL_CODIGO, COL_NOMBRE, "fecha", "dia"] + EVENTOS + ["estado_dia", "tiempo_posterior", "tiempo_referencial",
                                              "observaciones", "semaforo"]
     return t.loc[mascara, columnas].reset_index(drop=True)

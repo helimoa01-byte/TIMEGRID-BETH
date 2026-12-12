@@ -1,9 +1,9 @@
 """
-Extractor de marcaciones (Etapa 5).
+Extractor de marcaciones.
 
 Responsabilidad ÚNICA: convertir las líneas de texto del PDF en registros
 estructurados (un registro por marcación), SIN eliminar, corregir ni elegir nada.
-La limpieza, los duplicados y la validación se hacen en etapas posteriores.
+La limpieza, los duplicados y la validación se hacen en otros módulos (data_cleaner.py y validation.py).
 
 Principio de trazabilidad: cada línea del PDF termina en UNO de tres lugares:
     1. registros       -> marcación reconocida
@@ -38,6 +38,11 @@ RESULTADOS_CONOCIDOS = {
 # Evento que usará el Grid cuando el tipo no es una de las 4 marcaciones de jornada
 EVENTO_OTRO = "OTRO"
 
+# Código que reciben las marcaciones que aparecen ANTES de cualquier línea de empleado.
+# No se inventa un trabajador: quedan agrupadas aparte y se señalan para revisión.
+CODIGO_SIN_IDENTIFICAR = "SIN-CODIGO"
+NOMBRE_SIN_IDENTIFICAR = "(sin identificar)"
+
 # "02-ene-2024  7:51   172.20.20.41   INGRESO   OK"
 #  dia  mes  año   hora        equipo (IP)      tipo     resultado (lo que sobre)
 PATRON_REGISTRO = re.compile(
@@ -64,7 +69,8 @@ PATRONES_ENCABEZADO = [
 ]
 
 COLUMNAS_REGISTROS = [
-    "id_registro", "empleado", "pagina", "linea", "fecha", "hora", "fecha_hora",
+    "id_registro", "codigo_empleado", "nombre_empleado", "empleado",
+    "pagina", "linea", "fecha", "hora", "fecha_hora",
     "equipo", "tipo_original", "evento", "resultado", "resultado_cat", "es_ok",
     "texto_original",
 ]
@@ -158,8 +164,12 @@ def extraer_desde_lineas(lineas: list) -> ResultadoExtraccion:
     Está separado de extraer_marcaciones() para poder probarlo sin un PDF.
     """
     registros, ignoradas, no_reconocidas = [], [], []
-    metadatos = {"empleados": []}
-    empleado_actual = "(sin identificar)"
+    # empleados:            textos "código nombre" (se conserva por compatibilidad)
+    # codigos:              {código: nombre}  -> la identificación es el CÓDIGO, no el nombre
+    # conflictos_codigo:    mismo código con nombres distintos (debe revisarse a mano)
+    metadatos = {"empleados": [], "codigos": {}, "conflictos_codigo": []}
+    codigo_actual, nombre_actual = CODIGO_SIN_IDENTIFICAR, NOMBRE_SIN_IDENTIFICAR
+    empleado_actual = NOMBRE_SIN_IDENTIFICAR
 
     for pagina, n_linea, texto in lineas:
         texto = texto.strip()
@@ -172,6 +182,8 @@ def extraer_desde_lineas(lineas: list) -> ResultadoExtraccion:
             else:
                 datos.update({
                     "id_registro": len(registros) + 1,
+                    "codigo_empleado": codigo_actual,
+                    "nombre_empleado": nombre_actual,
                     "empleado": empleado_actual,
                     "pagina": pagina,
                     "linea": n_linea,
@@ -183,9 +195,15 @@ def extraer_desde_lineas(lineas: list) -> ResultadoExtraccion:
         # 2) Líneas conocidas que no son marcaciones
         m = PATRON_EMPLEADO.match(texto)
         if m:
-            empleado_actual = f"{m['codigo']} {' '.join(m['nombre'].split())}"
+            codigo_actual = m["codigo"]
+            nombre_actual = " ".join(m["nombre"].split())
+            empleado_actual = f"{codigo_actual} {nombre_actual}"
             if empleado_actual not in metadatos["empleados"]:
                 metadatos["empleados"].append(empleado_actual)
+            anterior = metadatos["codigos"].setdefault(codigo_actual, nombre_actual)
+            if anterior != nombre_actual:
+                metadatos["conflictos_codigo"].append(
+                    f"Código {codigo_actual}: '{anterior}' y '{nombre_actual}' (página {pagina})")
             ignoradas.append((pagina, n_linea, texto, "Datos del empleado (guardados como metadato)"))
             continue
 
@@ -216,6 +234,6 @@ def extraer_desde_lineas(lineas: list) -> ResultadoExtraccion:
 
 
 def extraer_marcaciones(resultado_pdf) -> ResultadoExtraccion:
-    """Toma el resultado del lector de PDF (Etapa 4) y extrae las marcaciones."""
+    """Toma el resultado del lector de PDF y extrae las marcaciones."""
     from modules.pdf_reader import obtener_lineas  # import aquí: así el núcleo se prueba sin PyMuPDF
     return extraer_desde_lineas(obtener_lineas(resultado_pdf))

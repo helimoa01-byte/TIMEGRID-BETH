@@ -1,15 +1,63 @@
-venv/
-.venv/
-__pycache__/
-*.pyc
-.vscode/
+# =====================================================================
+# .gitignore de TIMEGRID BETH
+# Lo que aparece aquí NO se sube a GitHub. Cada bloque explica por qué.
+# =====================================================================
 
-# Datos personales: no subir
+# --- 1. DATOS PERSONALES DE TRABAJADORES: no subir NUNCA -------------
+# PDF de asistencia (nombres, códigos y horarios reales)
 documentos/*
 !documentos/.gitkeep
+*.pdf
+# Excel exportados (contienen marcaciones, remuneraciones y valores)
 resultados/*
 !resultados/.gitkeep
 *.xlsx
-*.pdf
+*.xls
+# Base de datos con las remuneraciones
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+# Ajustes manuales por trabajador (pueden incluir códigos de trabajadores)
+datos/ajustes_calculo.csv
+# OJO: datos/calendario_ecuador.csv SÍ se sube (feriados públicos, sin datos personales)
 
+# --- 2. Credenciales y secretos ------------------------------------
 .streamlit/secrets.toml
+.env
+*.env
+# (Sí se sube .streamlit/secrets.toml.example: es una plantilla sin valores reales)
+
+# --- 3. Entornos virtuales ----------------------------------------
+venv/
+.venv/
+env/
+ENV/
+
+# --- 4. Caché y archivos generados por Python ----------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# --- 5. Editores y sistema operativo ------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+*.tmp
+*.log
+
+# --- 6. Copias de respaldo locales y paquetes generados -----------
+respaldos/
+TIMEGRID_BETH.zip
+
+# ---- Scripts de verificación (solo para uso local: necesitan PDF reales) ----
+# Se conservan en tu computadora, pero no se publican.
+verificar_*.py

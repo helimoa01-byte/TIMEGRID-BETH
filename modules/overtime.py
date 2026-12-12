@@ -1,5 +1,5 @@
 """
-Cálculo del tiempo posterior al horario de salida (Etapa 8).
+Cálculo del tiempo posterior al horario de salida.
 
 Responsabilidad: por cada jornada, medir cuánto tiempo pasó entre la hora de salida
 establecida (16:30) y la marcación de SALIDA del Grid.
@@ -23,9 +23,11 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from modules.config import AMBIGUEDAD_BLOQUEA, HORA_SALIDA
+from modules.config import AMBIGUEDAD_BLOQUEA, CLAVE_JORNADA, COL_CODIGO, COL_NOMBRE, HORA_SALIDA
 from modules.grid_builder import EVENTOS
 from modules.validation import (
+    DIA_COMPLETO,
+    DIA_DESCANSO,
     DIA_SIN_REGISTROS,
     NOV_INCONSISTENTE,
     NOV_MULTIPLE,
@@ -75,24 +77,29 @@ def calcular_horas(grid: pd.DataFrame, validacion: ResultadoValidacion) -> Resul
         varias = varias[varias["detalle"].str.startswith(SALIDA + ":")]
     elif AMBIGUEDAD_BLOQUEA != "cualquiera":
         raise ValueError(f"AMBIGUEDAD_BLOQUEA debe ser 'cualquiera' o 'salida', no {AMBIGUEDAD_BLOQUEA!r}")
-    con_varias = set(varias["fecha"])
-    inconsistentes = set(nov.loc[nov["tipo"] == NOV_INCONSISTENTE, "fecha"])
+    # Conjuntos de jornadas (código, fecha): una ambigüedad de un trabajador no afecta a otro
+    con_varias = set(zip(varias[COL_CODIGO], varias["fecha"]))
+    incons = nov[nov["tipo"] == NOV_INCONSISTENTE]
+    inconsistentes = set(zip(incons[COL_CODIGO], incons["fecha"]))
 
     filas = []
-    for f in grid[grid["estado_dia"] != DIA_SIN_REGISTROS].to_dict("records"):
+    # Se omiten los días sin ninguna marcación (laborables o de descanso): no hay salida que medir
+    for f in grid[~grid["estado_dia"].isin([DIA_SIN_REGISTROS, DIA_DESCANSO])].to_dict("records"):
+        jornada = (f[COL_CODIGO], f["fecha"])
         salida = f[SALIDA]
         hay_salida = not pd.isna(salida)
 
         # Razones por las que el día NO puede ser definitivo
         motivos = []
-        faltan = [e for e in EVENTOS if pd.isna(f[e])]
+        # La completitud la decide validation.py (en días de descanso el almuerzo es opcional)
+        faltan = [] if f["estado_dia"] == DIA_COMPLETO else [e for e in EVENTOS if pd.isna(f[e])]
         if faltan:
             motivos.append("Faltan marcaciones: " + ", ".join(faltan))
-        if f["fecha"] in con_varias:
+        if jornada in con_varias:
             motivos.append("Hay más de una marcación válida para el evento de salida"
                            if AMBIGUEDAD_BLOQUEA == "salida"
                            else "Hay más de una marcación válida para un mismo evento")
-        if f["fecha"] in inconsistentes:
+        if jornada in inconsistentes:
             motivos.append("Horarios inconsistentes")
 
         if not hay_salida:
@@ -105,6 +112,8 @@ def calcular_horas(grid: pd.DataFrame, validacion: ResultadoValidacion) -> Resul
 
         minutos = minutos_posteriores(salida) if hay_salida else None
         filas.append({
+            COL_CODIGO: f[COL_CODIGO],
+            COL_NOMBRE: f[COL_NOMBRE],
             "fecha": f["fecha"],
             "dia": f["dia"],
             "salida_jornada": salida if hay_salida else None,
@@ -114,16 +123,23 @@ def calcular_horas(grid: pd.DataFrame, validacion: ResultadoValidacion) -> Resul
             "minutos_referenciales": minutos if estado == CALC_NO_DEFINITIVO else None,
             "motivo": " | ".join(motivos),
             "semaforo": SEMAFORO_CALCULO[estado],
+            # Calendario, si el Grid lo trae: horas_extra.py decidirá con esto qué es extraordinario
+            "tipo_dia": f.get("tipo_dia", ""),
+            "incluir_calculo": f.get("incluir_calculo"),
         })
 
     dias = pd.DataFrame(filas, columns=[
-        "fecha", "dia", "salida_jornada", "id_salida_jornada", "estado_calculo",
-        "minutos_definitivos", "minutos_referenciales", "motivo", "semaforo",
+        COL_CODIGO, COL_NOMBRE, "fecha", "dia", "salida_jornada", "id_salida_jornada", "estado_calculo",
+        "minutos_definitivos", "minutos_referenciales", "motivo", "semaforo", "tipo_dia", "incluir_calculo",
     ])
     dias["minutos_definitivos"] = dias["minutos_definitivos"].astype("Int64")
     dias["minutos_referenciales"] = dias["minutos_referenciales"].astype("Int64")
-    # Acumulado: suma corrida SOLO de los días definitivos (los demás aportan 0)
-    dias["acumulado_minutos"] = dias["minutos_definitivos"].fillna(0).cumsum().astype("Int64")
+    # Acumulado: suma corrida SOLO de los días definitivos (los demás aportan 0).
+    # Se reinicia con cada trabajador: groupby(código).cumsum() suma por separado cada persona.
+    dias = dias.sort_values(CLAVE_JORNADA).reset_index(drop=True)
+    dias["acumulado_minutos"] = (
+        dias["minutos_definitivos"].fillna(0).groupby(dias[COL_CODIGO]).cumsum().astype("Int64")
+    )
 
     definitivos = dias["estado_calculo"] == CALC_DEFINITIVO
     total = int(dias["minutos_definitivos"].sum())
@@ -145,6 +161,8 @@ def calcular_horas(grid: pd.DataFrame, validacion: ResultadoValidacion) -> Resul
 def vista_horas(dias: pd.DataFrame) -> pd.DataFrame:
     """Texto listo para mostrar en tabla (la fecha se queda como fecha para ordenar bien)."""
     v = pd.DataFrame({
+        COL_CODIGO: dias[COL_CODIGO],
+        COL_NOMBRE: dias[COL_NOMBRE],
         "fecha": dias["fecha"],
         "dia": dias["dia"],
         "salida_jornada": dias["salida_jornada"].map(

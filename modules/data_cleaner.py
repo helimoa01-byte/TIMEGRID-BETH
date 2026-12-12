@@ -1,5 +1,5 @@
 """
-Limpieza (Etapa 6, parte 1).
+Limpieza de marcaciones y detección de duplicados.
 
 Responsabilidad: tomar los registros extraídos y AÑADIRLES información, sin borrar ninguno:
     - estado:        ¿es una marcación válida, fallida, sin dedo, no clasificable...?
@@ -13,7 +13,7 @@ Regla de oro: el DataFrame que sale tiene EXACTAMENTE las mismas filas que el qu
 import numpy as np
 import pandas as pd
 
-from modules.config import REGLA_POR_EVENTO
+from modules.config import CLAVE_JORNADA, COL_CODIGO, REGLA_POR_EVENTO
 from modules.data_extractor import EVENTO_OTRO
 
 # --- Estado de cada registro (según su resultado y su tipo) ---
@@ -34,7 +34,11 @@ REGLAS_PERMITIDAS = ("primera", "ultima")
 
 # Dos registros son "copia exacta" si coinciden en estas columnas.
 # Se ignora el equipo: si dos lectores registran lo mismo en el mismo minuto, es el mismo evento.
-CLAVE_DUPLICADO = ["fecha", "tipo_original", "hora", "resultado_cat"]
+# El código del trabajador va primero: la misma hora de DOS personas nunca es un duplicado.
+CLAVE_DUPLICADO = [COL_CODIGO, "fecha", "tipo_original", "hora", "resultado_cat"]
+
+# Grupo dentro del cual se elige UNA marcación: (trabajador, fecha, evento)
+CLAVE_EVENTO = CLAVE_JORNADA + ["evento"]
 
 
 def combinar_reglas(reglas: dict | None = None) -> dict:
@@ -74,12 +78,12 @@ def limpiar(registros: pd.DataFrame, reglas: dict | None = None) -> pd.DataFrame
     # 3) Candidatas al Grid: válidas y que no sean copias
     df["es_candidato"] = (df["estado"] == ESTADO_VALIDO) & ~df["duplicado"]
     cand = df[df["es_candidato"]]
-    conteo = cand.groupby(["fecha", "evento"])["id_registro"].transform("count")
+    conteo = cand.groupby(CLAVE_EVENTO)["id_registro"].transform("count")
     df["n_validas_evento"] = conteo.reindex(df.index).fillna(0).astype(int)
 
-    # 4) Elegir UNA candidata por (fecha, evento) según la regla del evento
+    # 4) Elegir UNA candidata por (trabajador, fecha, evento) según la regla del evento
     cand = cand.sort_values(["fecha_hora", "id_registro"])        # orden cronológico
-    posicion = cand.groupby(["fecha", "evento"]).cumcount()        # 0 = la más temprana
+    posicion = cand.groupby(CLAVE_EVENTO).cumcount()               # 0 = la más temprana
     total = df.loc[cand.index, "n_validas_evento"]
     regla = cand["tipo_original"].map(reglas)
     elegida = ((regla == "primera") & (posicion == 0)) | ((regla == "ultima") & (posicion == total - 1))

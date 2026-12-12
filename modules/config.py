@@ -8,7 +8,7 @@ from datetime import time
 from pathlib import Path
 
 # --- Identidad ---
-NOMBRE_APP = "TIMEGRID_BETH"
+NOMBRE_APP = "TIMEGRID BETH"
 SUBTITULO = "Sistema inteligente de extracción y análisis de marcaciones laborales"
 
 # --- Logotipo (carpeta assets/ en la raíz del proyecto) ---
@@ -17,6 +17,21 @@ RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
 LOGO_WEB = RAIZ_PROYECTO / "assets" / "logo_timegrid.png"        # 480 px de ancho: banner y barra lateral
 LOGO_EXCEL = RAIZ_PROYECTO / "assets" / "logo_excel.png"         # 300 px, liviano: se repite en las 6 hojas
 ICONO_PESTANA = RAIZ_PROYECTO / "assets" / "icono_timegrid.png"  # cuadrado de 256 px: pestaña del navegador
+
+# --- Identificación de cada jornada ---
+# Una jornada NO es solo una fecha: es (trabajador, fecha). Dos personas pueden haber
+# marcado el mismo día y sus registros jamás deben mezclarse. Todos los módulos agrupan
+# con esta llave en lugar de agrupar solo por "fecha".
+COL_CODIGO = "codigo_empleado"
+COL_NOMBRE = "nombre_empleado"
+CLAVE_JORNADA = [COL_CODIGO, "fecha"]
+
+# --- Carga múltiple de PDF ---
+# Cada PDF corresponde a UN trabajador. El lote esperado es de 8 a 10 archivos.
+# Con menos de MIN_ARCHIVOS se procesa igual (útil para pruebas) y se muestra un aviso;
+# con más de MAX_ARCHIVOS no se procesa nada hasta que el usuario quite los sobrantes.
+MIN_ARCHIVOS = 8
+MAX_ARCHIVOS = 10
 
 # --- Horario establecido ---
 HORA_ENTRADA = time(8, 0)

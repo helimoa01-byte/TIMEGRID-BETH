@@ -1,5 +1,5 @@
 """
-Lector de PDF (Etapa 4).
+Lector de PDF.
 
 Responsabilidad ÚNICA: abrir el PDF y devolver el texto de cada página.
 No interpreta marcaciones: eso es trabajo de data_extractor.py.
